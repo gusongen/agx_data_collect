@@ -92,12 +92,12 @@ def save_data(args, timesteps, actions, dataset_path):
         # data_dict write into h5py.File
         for name, array in data_dict.items():  
             root[name][...] = array
-    print(f'\033[32m\nSaving: {time.time() - t0:.1f} secs. %s \033[0m\n'%dataset_path)
+    print(f'\033[32m\nSaving: {time.time() - t0:.1f} secs. %s \033[0m\n'%(dataset_path+'.hdf5'))
 
 
 class RosOperator:
     def __init__(self, args):
-  ``      self.robot_base_deque = None
+        self.robot_base_deque = None
         self.puppet_arm_right_deque = None
         self.puppet_arm_left_deque = None
         self.master_arm_right_deque = None
@@ -319,6 +319,8 @@ class RosOperator:
                     print_flag = False
                 rate.sleep()
                 continue
+            if count == 0:
+                print('@'*50,"开始采集数据")
             print_flag = True
             count += 1
             (img_front, img_left, img_right, img_front_depth, img_left_depth, img_right_depth,
@@ -345,6 +347,12 @@ class RosOperator:
                 obs['base_vel'] = [robot_base.twist.twist.linear.x, robot_base.twist.twist.angular.z]
             else:
                 obs['base_vel'] = [0.0, 0.0]
+
+            # 检查是否超过100帧，并判断是否应该停止
+            if self.args.use_auto_stop and count > 100:
+                if all(val <= 0.2 for val in action):
+                    print("机械臂归位，自动停止当前数据收集")
+                    break
 
             # 第一帧 只包含first， fisrt只保存StepType.FIRST
             if count == 1:
@@ -430,6 +438,8 @@ def get_arguments():
     parser.add_argument('--frame_rate', action='store', type=int, help='frame_rate',
                         default=20, required=False)
     
+    parser.add_argument('--use_auto_stop', action='store_true', help='use_auto_stop')
+    
     args = parser.parse_args()
     return args
 
@@ -440,7 +450,7 @@ def main():
     timesteps, actions = ros_operator.process()
     dataset_dir = os.path.join(args.dataset_dir, args.task_name)
     
-    if(len(actions) < args.max_timesteps):
+    if not args.use_auto_stop and (len(actions) < args.max_timesteps):
         print("\033[31m\nSave failure, please record %s timesteps of data.\033[0m\n" %args.max_timesteps)
         exit(-1)
 
